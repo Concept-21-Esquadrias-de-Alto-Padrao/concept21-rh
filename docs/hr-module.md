@@ -1,5 +1,9 @@
 # Notas técnicas do módulo de RH
 
+## Interface
+
+O padrão da Concept21 é lúdico, intuitivo e objetivo. No painel e na ficha, use ícones com rótulos de ação, mostre as pendências antes dos indicadores e mantenha o colaborador selecionado durante o lançamento.
+
 ## Arquitetura
 
 O módulo fica em `src/modules/hr` e separa:

@@ -38,7 +38,8 @@ export function Tabs({ tabs, defaultTab, activeTab: controlledActiveTab, onTabCh
               key={tab.id}
               type="button"
               onClick={() => selectTab(tab.id)}
-              className={`border-b-2 px-4 py-3 text-sm font-medium transition ${
+              aria-pressed={active?.id === tab.id}
+              className={`rh-tab border-b-2 px-4 py-3 text-sm font-medium transition ${
                 active?.id === tab.id
                   ? "border-[#f97316] text-[#f97316]"
                   : "border-transparent text-zinc-500 hover:text-zinc-900"

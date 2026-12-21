@@ -1,6 +1,7 @@
 "use client";
 
-import { Pencil } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ClipboardPlus, Paperclip, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { AuditTimeline } from "@/modules/hr/components/AuditTimeline";
@@ -13,7 +14,8 @@ import { EmployeeForm } from "@/modules/hr/components/EmployeeForm";
 import { EmptyState } from "@/modules/hr/components/EmptyState";
 import { ErrorState } from "@/modules/hr/components/ErrorState";
 import { LoadingState } from "@/modules/hr/components/LoadingState";
-import { PageHeader } from "@/modules/hr/components/PageHeader";
+import { DocumentEditor } from "@/modules/hr/components/DocumentEditor";
+import { OccurrenceEditor } from "@/modules/hr/components/OccurrenceEditor";
 import { SectionCard } from "@/modules/hr/components/SectionCard";
 import { SignedDocumentLink } from "@/modules/hr/components/SignedDocumentLink";
 import { StatusBadge } from "@/modules/hr/components/StatusBadge";
@@ -91,9 +93,14 @@ interface EmployeeProfileData {
   movementCostCategories: EmployeeMovementCostCategory[];
   isMaster: boolean;
   canManageMovements: boolean;
+  canEditEmployee: boolean;
+  canCreateOccurrence: boolean;
+  canAttachDocument: boolean;
 }
 
 async function loadEmployeeProfileData(employeeId: string): Promise<EmployeeProfileData> {
+  const access = getCurrentUserAccess();
+  const permitted = (key: string) => access.then((user) => checkUserPermission(key, user));
   const [
     employee,
     documents,
@@ -118,6 +125,10 @@ async function loadEmployeeProfileData(employeeId: string): Promise<EmployeeProf
     movementCostCategories,
     canManageMovements,
     currentUserAccess,
+    canEditEmployee,
+    canCreateOccurrence,
+    canCreateDocument,
+    canManageDocuments,
   ] = await Promise.all([
     getEmployeeById(employeeId),
     listEmployeeDocuments(employeeId),
@@ -140,8 +151,12 @@ async function loadEmployeeProfileData(employeeId: string): Promise<EmployeeProf
     listEmployees({}),
     listSettingItems("termination_reasons"),
     listEmployeeMovementCostCategories({ includeInactive: true }),
-    checkUserPermission("hr.movements.manage"),
-    getCurrentUserAccess(),
+    permitted("hr.movements.manage"),
+    access,
+    permitted("hr.employees.edit"),
+    permitted("hr.occurrences.create"),
+    permitted("hr.documents.create"),
+    permitted("hr.documents.manage"),
   ]);
 
   return {
@@ -168,6 +183,9 @@ async function loadEmployeeProfileData(employeeId: string): Promise<EmployeeProf
     movementCostCategories,
     isMaster: hasMasterRole(currentUserAccess),
     canManageMovements,
+    canEditEmployee,
+    canCreateOccurrence,
+    canAttachDocument: canCreateDocument || canManageDocuments,
   };
 }
 
@@ -186,11 +204,12 @@ function DetailGrid({ items }: { items: Array<{ label: string; value?: string | 
   );
 }
 
-export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
+export function EmployeeProfilePage({ employeeId, initialTab = "personal" }: { employeeId: string; initialTab?: string }) {
+  const [action, setAction] = useState<"edit" | "document" | "occurrence" | null>(null);
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [feedback, setFeedback] = useState("");
   const { data, loading, error, reload } = useAsyncResource(
     () => loadEmployeeProfileData(employeeId),
-    employeeId,
   );
 
   const documentColumns = useMemo<Array<DataTableColumn<EmployeeDocument>>>(
@@ -266,7 +285,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
 
   const occurrenceColumns = useMemo<Array<DataTableColumn<EmployeeOccurrence>>>(
     () => [
-      { key: "title", header: "Titulo", render: (item) => item.title },
+      { key: "title", header: "Título", render: (item) => item.title },
       { key: "type", header: "Tipo", render: (item) => item.occurrence_type?.name ?? "-" },
       { key: "date", header: "Data", render: (item) => formatFloatingDateTime(item.occurred_at) },
       {
@@ -278,32 +297,46 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
     [],
   );
 
-  return (
-    <div>
-      <PageHeader
-        eyebrow="Perfil do colaborador"
-        title={data?.employee.full_name ?? "Colaborador"}
-        description="Prontuário digital organizado por abas, com eventos históricos e auditoria."
-        actions={
-          data ? (
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-md bg-[#f97316] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#ea580c]"
-            >
-              <Pencil className="h-4 w-4" />
-              Editar cadastro
-            </button>
-          ) : null
-        }
-      />
+  async function saved(tab: string, message: string) {
+    setAction(null);
+    setActiveTab(tab);
+    setFeedback(message);
+    await reload();
+  }
 
-      {loading ? <LoadingState /> : null}
+  return (
+    <div className="rh-pilot">
+      <Link href="/rh/colaboradores" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#304b65]">
+        <ArrowLeft size={16} aria-hidden="true" /> Colaboradores
+      </Link>
+      <header className="rh-panel mb-5 flex flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
+        <div className="min-w-0">
+          <h1 className="break-words text-2xl font-semibold">{data?.employee.full_name ?? "Ficha do colaborador"}</h1>
+          {data && <p className="mt-1 text-sm text-slate-600">
+            {[data.employee.employee_number && `Matrícula ${data.employee.employee_number}`, data.employee.position?.name, data.employee.department?.name].filter(Boolean).join(" · ")}
+          </p>}
+        </div>
+        {data && <div className="flex flex-wrap gap-2">
+          {data.canCreateOccurrence && <button type="button" className="rh-action rh-action-primary" onClick={() => { setFeedback(""); setAction("occurrence"); }}>
+            <ClipboardPlus size={17} aria-hidden="true" /> Registrar ocorrência
+          </button>}
+          {data.canAttachDocument && <button type="button" className="rh-action" onClick={() => { setFeedback(""); setAction("document"); }}>
+            <Paperclip size={17} aria-hidden="true" /> Anexar documento
+          </button>}
+          {data.canEditEmployee && <button type="button" className="rh-action" onClick={() => { setFeedback(""); setAction("edit"); }}>
+            <Pencil size={16} aria-hidden="true" /> Editar cadastro
+          </button>}
+        </div>}
+      </header>
+      {feedback && <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{feedback}</p>}
+      {loading && !data ? <LoadingState /> : null}
       {error ? <ErrorState message={error} /> : null}
 
       {data ? (
         <>
           <Tabs
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
             tabs={[
               {
                 id: "personal",
@@ -350,9 +383,9 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
               },
               {
                 id: "movements",
-                label: "Admissoes e desligamentos",
+                label: "Admissões e desligamentos",
                 content: (
-                  <SectionCard title="Admissoes e desligamentos">
+                  <SectionCard title="Admissões e desligamentos">
                     <EmployeeMovementsPanel
                       movements={data.movements}
                       employees={data.managers}
@@ -474,11 +507,19 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
             ]}
           />
 
+          {action === "occurrence" && data.canCreateOccurrence && (
+            <OccurrenceEditor fixedEmployee={data.employee} onCancel={() => setAction(null)}
+              onSaved={() => saved("occurrences", "Ocorrência registrada na ficha.")} />
+          )}
+          {action === "document" && data.canAttachDocument && (
+            <DocumentEditor fixedEmployee={data.employee} onCancel={() => setAction(null)}
+              onSaved={() => saved("documents", "Documento anexado à ficha.")} />
+          )}
           <DrawerForm
-            open={drawerOpen}
+            open={action === "edit" && data.canEditEmployee}
             title="Editar colaborador"
             description="Atualize o cadastro principal mantendo histórico e auditoria."
-            onClose={() => setDrawerOpen(false)}
+            onClose={() => setAction(null)}
           >
             <EmployeeForm
               initialEmployee={data.employee}
@@ -492,10 +533,10 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
                 costCenters: data.costCenters,
                 managers: data.managers,
               }}
-              onCancel={() => setDrawerOpen(false)}
+              onCancel={() => setAction(null)}
               onSubmit={async (input) => {
                 await updateEmployee(data.employee.id, input);
-                setDrawerOpen(false);
+                setAction(null);
                 await reload();
               }}
             />

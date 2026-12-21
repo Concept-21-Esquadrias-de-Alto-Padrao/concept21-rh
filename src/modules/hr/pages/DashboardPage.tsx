@@ -1,7 +1,8 @@
 "use client";
 
 import {
-  AlertTriangle,
+  SlidersHorizontal,
+  Search,
   BadgeDollarSign,
   TrendingUp,
   UserMinus,
@@ -20,6 +21,7 @@ import {
   LineChartCard,
   RankingTableCard,
 } from "@/modules/hr/components/DashboardCharts";
+import { DashboardPriorities } from "@/modules/hr/components/DashboardPriorities";
 import { EmptyState } from "@/modules/hr/components/EmptyState";
 import { ErrorState } from "@/modules/hr/components/ErrorState";
 import { FormField } from "@/modules/hr/components/FormField";
@@ -304,7 +306,7 @@ export function DashboardPage() {
   const costHiddenReason = core?.permissions.costsHiddenReason;
   const payrollTotal = costs?.dashboard.totalEstimatedCost ?? null;
   const averageCostPerEmployee = costs?.dashboard.averageCostPerEmployee ?? null;
-  const alertSummary = alerts?.summary;
+  const filtered = dashboardScope === "competence" || departmentIds.length > 0 || employmentTypeIds.length > 0 || statusIds.length > 0;
 
   const costMetricDetail =
     costMetricLoading
@@ -361,20 +363,29 @@ export function DashboardPage() {
   );
 
   return (
-    <div>
+    <div className="rh-pilot">
       <PageHeader
-        eyebrow="Recursos Humanos"
-        title="Dashboard de RH"
-        description="Visão gerencial de pessoas, custos, turnover, ocorrências e alertas operacionais."
+        title="Painel de RH"
+        actions={
+          <form action="/rh/colaboradores" role="search" aria-label="Buscar colaborador" className="rh-search">
+            <Search size={18} className="shrink-0 text-slate-500" aria-hidden="true" />
+            <input aria-label="Nome ou matrícula do colaborador" type="search" name="q" placeholder="Nome ou matrícula" className="min-h-10 w-36 min-w-0 text-sm sm:w-52" />
+            <button className="rh-action rh-action-primary" type="submit">Buscar</button>
+          </form>
+        }
       />
 
-      <div className="space-y-6">
-        <SectionCard
-          title="Filtros do dashboard"
-          description={core ? `${core.scopeLabel} - ${core.scopeDescription}` : undefined}
-        >
+      <div className="space-y-5">
+        <DashboardPriorities key={resourceKey} data={alerts} loading={alertsLoading} error={alertsError} />
+        <details className="rh-panel">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 py-3 font-semibold sm:px-5">
+            <SlidersHorizontal size={17} aria-hidden="true" />
+            Filtros do painel{filtered ? " · ativos" : ""}
+            <span className="ml-auto text-sm font-normal text-slate-600">{core?.scopeLabel}</span>
+          </summary>
+          <div className="border-t border-slate-100 p-4 sm:p-5">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-            <FormField label="Modo de visualizacao">
+            <FormField label="Modo de visualização">
               <div className="grid grid-cols-2 rounded-md border border-zinc-200 bg-zinc-50 p-1">
                 <button
                   type="button"
@@ -401,12 +412,12 @@ export function DashboardPage() {
                       : "text-zinc-600 hover:text-zinc-950"
                   }`}
                 >
-                  Competencia
+                  Competência
                 </button>
               </div>
             </FormField>
             <CompetenceFilter
-              label="Mes de referencia"
+              label="Mês de referência"
               value={referenceMonth}
               disabled={dashboardScope !== "competence"}
               onChange={(value) => {
@@ -426,7 +437,7 @@ export function DashboardPage() {
               onChange={(nextDepartmentIds) => filterParams.replaceParams({ departments: nextDepartmentIds })}
             />
             <MultiSelectFilter
-              label="Tipo de vinculo"
+              label="Tipo de vínculo"
               ariaLabel="Filtrar dashboard por tipo de vínculo"
               options={employmentTypeFilterOptions}
               values={employmentTypeIds}
@@ -446,13 +457,15 @@ export function DashboardPage() {
               onChange={(nextStatusIds) => filterParams.replaceParams({ statuses: nextStatusIds })}
             />
           </div>
-        </SectionCard>
+          </div>
+        </details>
 
         {coreLoading && !core ? <LoadingState /> : null}
         {coreError && !core ? <ErrorState message={coreError} /> : null}
 
         {core ? (
           <>
+            <h2 className="rh-section-heading">Indicadores de gestão</h2>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
               <MetricCard
                 label="Colaboradores ativos"
@@ -852,83 +865,9 @@ export function DashboardPage() {
                 </SectionCard>
               )}
 
-              <SectionCard title="Alertas do RH" description="Documentos, treinamentos e afastamentos que pedem atencao.">
-                {alertsError && !alerts ? (
-                  <ErrorState message={alertsError} />
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-md border border-red-100 bg-red-50 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-red-700">Docs vencidos</p>
-                      <p className="mt-2 font-mono text-2xl font-semibold text-red-950">
-                        {alertsLoading && !alertSummary ? "..." : alertSummary?.expiredDocuments ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-md border border-orange-100 bg-orange-50 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-orange-700">Docs vencendo</p>
-                      <p className="mt-2 font-mono text-2xl font-semibold text-orange-950">
-                        {alertsLoading && !alertSummary ? "..." : alertSummary?.expiringDocuments ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-md border border-red-100 bg-red-50 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-red-700">Trein. vencidos</p>
-                      <p className="mt-2 font-mono text-2xl font-semibold text-red-950">
-                        {alertsLoading && !alertSummary ? "..." : alertSummary?.expiredTrainings ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-600">Afastados</p>
-                      <p className="mt-2 font-mono text-2xl font-semibold text-zinc-950">
-                        {alertsLoading && !alertSummary ? "..." : alertSummary?.activeLeaves ?? 0}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </SectionCard>
             </div>
 
             <div className="grid gap-4 xl:grid-cols-2">
-              <SectionCard title="Documentos vencidos" description="Arquivos que exigem acao imediata.">
-                {alerts ? (
-                  <SummaryList
-                    items={alerts.alerts.expiredDocuments}
-                    render={(item: { id: string; employee: string; document: string; expirationDate: string }) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-zinc-950">{item.document}</p>
-                          <p className="text-xs text-zinc-500">{item.employee}</p>
-                        </div>
-                        <span className="text-sm font-semibold text-red-600">{formatDate(item.expirationDate)}</span>
-                      </div>
-                    )}
-                  />
-                ) : alertsError ? (
-                  <ErrorState message={alertsError} />
-                ) : (
-                  <DashboardBlockLoading label="Carregando documentos vencidos..." />
-                )}
-              </SectionCard>
-
-              <SectionCard title="Documentos vencendo" description="Validades proximas nos proximos 30 dias.">
-                {alerts ? (
-                  <SummaryList
-                    items={alerts.alerts.expiringDocuments}
-                    render={(item: { id: string; employee: string; document: string; expirationDate: string }) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-zinc-950">{item.document}</p>
-                          <p className="text-xs text-zinc-500">{item.employee}</p>
-                        </div>
-                        <span className="text-sm font-semibold text-orange-600">{formatDate(item.expirationDate)}</span>
-                      </div>
-                    )}
-                  />
-                ) : alertsError ? (
-                  <ErrorState message={alertsError} />
-                ) : (
-                  <DashboardBlockLoading label="Carregando documentos a vencer..." />
-                )}
-              </SectionCard>
-
               <SectionCard title={vacationSectionTitle}>
                 {alerts ? (
                   <SummaryList
@@ -982,7 +921,7 @@ export function DashboardPage() {
                 )}
               </SectionCard>
 
-              <SectionCard title="Afastamentos ativos">
+              <SectionCard title={alerts ? `Afastamentos ativos (${alerts.summary.activeLeaves})` : "Afastamentos ativos"}>
                 {alerts ? (
                   <SummaryList
                     items={alerts.alerts.activeLeaves}
@@ -1002,28 +941,7 @@ export function DashboardPage() {
                 )}
               </SectionCard>
 
-              <SectionCard title="Treinamentos vencendo">
-                {alerts ? (
-                  <SummaryList
-                    items={alerts.alerts.expiringTrainings}
-                    render={(item: { id: string; employee: string; training: string; expirationDate: string }) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-zinc-950">{item.training}</p>
-                          <p className="text-xs text-zinc-500">{item.employee}</p>
-                        </div>
-                        <span className="text-sm font-semibold text-orange-600">{formatDate(item.expirationDate)}</span>
-                      </div>
-                    )}
-                  />
-                ) : alertsError ? (
-                  <ErrorState message={alertsError} />
-                ) : (
-                  <DashboardBlockLoading label="Carregando treinamentos..." />
-                )}
-              </SectionCard>
-
-              <SectionCard title="Aniversariantes do mes">
+              <SectionCard title="Aniversariantes do mês">
                 {alerts ? (
                   <SummaryList
                     items={alerts.alerts.upcomingBirthdays}
@@ -1042,14 +960,6 @@ export function DashboardPage() {
               </SectionCard>
             </div>
 
-            <div className="rounded-md border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">
-              <div className="flex gap-3">
-                <AlertTriangle className="mt-0.5 h-5 w-5 flex-none" />
-                <p>
-                  Indicadores financeiros seguem as permissões sensíveis de Custos de Mão de Obra.
-                </p>
-              </div>
-            </div>
           </>
         ) : null}
       </div>

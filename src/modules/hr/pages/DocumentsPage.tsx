@@ -4,11 +4,9 @@ import { Check, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { DataTable, type DataTableColumn } from "@/modules/hr/components/DataTable";
-import { DrawerForm } from "@/modules/hr/components/DrawerForm";
+import { DocumentEditor } from "@/modules/hr/components/DocumentEditor";
 import { EmptyState } from "@/modules/hr/components/EmptyState";
 import { ErrorState } from "@/modules/hr/components/ErrorState";
-import { fieldClassName, FormField } from "@/modules/hr/components/FormField";
-import { FileUploadField } from "@/modules/hr/components/FileUploadField";
 import { LoadingState } from "@/modules/hr/components/LoadingState";
 import { PageHeader } from "@/modules/hr/components/PageHeader";
 import { SectionCard } from "@/modules/hr/components/SectionCard";
@@ -20,7 +18,6 @@ import {
   listDocumentTypes,
   listEmployeeDocuments,
   rejectEmployeeDocument,
-  uploadEmployeeDocument,
 } from "@/modules/hr/services/documents.service";
 import { listEmployees } from "@/modules/hr/services/employees.service";
 import type { DocumentType, Employee, EmployeeDocument } from "@/modules/hr/types";
@@ -46,14 +43,6 @@ async function loadDocumentsPageData(): Promise<DocumentsPageData> {
 
 export function DocumentsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [employeeId, setEmployeeId] = useState("");
-  const [documentTypeId, setDocumentTypeId] = useState("");
-  const [issueDate, setIssueDate] = useState("");
-  const [expirationDate, setExpirationDate] = useState("");
-  const [notes, setNotes] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { data, loading, error, reload } = useAsyncResource(loadDocumentsPageData);
 
@@ -148,40 +137,6 @@ export function DocumentsPage() {
     [reload],
   );
 
-  async function submitDocument(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setFormError(null);
-
-    try {
-      if (!employeeId || !documentTypeId) {
-        throw new Error("Colaborador e tipo de documento são obrigatórios.");
-      }
-
-      await uploadEmployeeDocument({
-        employeeId,
-        documentTypeId,
-        file: file ?? undefined,
-        issueDate: issueDate || undefined,
-        expirationDate: expirationDate || undefined,
-        notes: notes || undefined,
-      });
-
-      setDrawerOpen(false);
-      setEmployeeId("");
-      setDocumentTypeId("");
-      setIssueDate("");
-      setExpirationDate("");
-      setNotes("");
-      setFile(null);
-      await reload();
-    } catch (submitError) {
-      setFormError(toUserFriendlyErrorMessage(submitError, "Não foi possível salvar o documento."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <div>
       <PageHeader
@@ -219,102 +174,14 @@ export function DocumentsPage() {
         </SectionCard>
       ) : null}
 
-      <DrawerForm
-        open={drawerOpen}
-        title="Novo documento"
-        description="Cadastre o documento e anexe um arquivo agora ou depois."
-        onClose={() => setDrawerOpen(false)}
-      >
-        <form onSubmit={submitDocument} className="space-y-4">
-          {formError ? (
-            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {formError}
-            </div>
-          ) : null}
-
-          <FormField label="Colaborador" required>
-            <select
-              className={fieldClassName}
-              value={employeeId}
-              onChange={(event) => setEmployeeId(event.target.value)}
-            >
-              <option value="">Selecione</option>
-              {data?.employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.full_name}
-                </option>
-              ))}
-            </select>
-          </FormField>
-
-          <FormField label="Tipo de documento" required>
-            <select
-              className={fieldClassName}
-              value={documentTypeId}
-              onChange={(event) => setDocumentTypeId(event.target.value)}
-            >
-              <option value="">Selecione</option>
-              {data?.documentTypes.map((documentType) => (
-                <option key={documentType.id} value={documentType.id}>
-                  {documentType.name}
-                </option>
-              ))}
-            </select>
-          </FormField>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <FormField label="Data de emissao">
-              <input
-                type="date"
-                className={fieldClassName}
-                value={issueDate}
-                onChange={(event) => setIssueDate(event.target.value)}
-              />
-            </FormField>
-            <FormField label="Data de validade">
-              <input
-                type="date"
-                className={fieldClassName}
-                value={expirationDate}
-                onChange={(event) => setExpirationDate(event.target.value)}
-              />
-            </FormField>
-          </div>
-
-          <FileUploadField
-            label="Arquivo (opcional)"
-            file={file}
-            accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx"
-            hint="PDF, imagem, DOCX ou XLSX até 15 MB"
-            onChange={setFile}
-          />
-
-          <FormField label="Observacoes">
-            <textarea
-              className={`${fieldClassName} min-h-24`}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </FormField>
-
-          <div className="flex justify-end gap-2 border-t border-zinc-200 pt-5">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-md bg-[#f97316] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#ea580c] disabled:opacity-60"
-            >
-              {saving ? "Salvando..." : "Salvar documento"}
-            </button>
-          </div>
-        </form>
-      </DrawerForm>
+      {drawerOpen && data && (
+        <DocumentEditor
+          employees={data.employees}
+          documentTypes={data.documentTypes}
+          onCancel={() => setDrawerOpen(false)}
+          onSaved={async () => { setDrawerOpen(false); await reload(); }}
+        />
+      )}
     </div>
   );
 }

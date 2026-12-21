@@ -96,13 +96,18 @@ export interface HrDashboardSummary {
   averageOccurrencesPerDepartment: number;
 }
 
+type ExpiringItem = { id: string; employeeId?: ID | null; employee: string; expirationDate: string };
+type DocumentAlert = ExpiringItem & { document: string };
+type TrainingAlert = ExpiringItem & { training: string };
+
 export interface HrDashboardAlerts {
-  expiredDocuments: Array<{ id: string; employee: string; document: string; expirationDate: string }>;
-  expiringDocuments: Array<{ id: string; employee: string; document: string; expirationDate: string }>;
+  expiredDocuments: DocumentAlert[];
+  expiringDocuments: DocumentAlert[];
   upcomingBirthdays: Array<{ id: string; name: string; birthDate: string }>;
   periodVacations: Array<{ id: string; employee: string; start: string; end: string; status: string }>;
   activeLeaves: Array<{ id: string; employee: string; start: string; end?: string | null }>;
-  expiringTrainings: Array<{ id: string; employee: string; training: string; expirationDate: string }>;
+  expiredTrainings: TrainingAlert[];
+  expiringTrainings: TrainingAlert[];
 }
 
 export interface HrDashboardCosts {
@@ -450,6 +455,15 @@ function average(values: number[]) {
   return roundMoney(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
+function alertDateWindow(now = new Date()) {
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(now);
+  const lastDay = new Date(today + "T12:00:00Z");
+  lastDay.setUTCDate(lastDay.getUTCDate() + 30);
+  return { today, soon: lastDay.toISOString().slice(0, 10) };
+}
+
 function buildDashboardContext(filters: HrDashboardFilters): DashboardContext {
   const scope: DashboardScope = filters.scope ?? (filters.referenceMonth ? "competence" : "general");
   const isCompetenceScope = scope === "competence";
@@ -460,9 +474,7 @@ function buildDashboardContext(filters: HrDashboardFilters): DashboardContext {
   const firstMonthBounds = getMonthBounds(monthSequence[0] ?? referenceMonth);
   const currentMonthBounds = getMonthBounds(referenceMonth);
   const previousMonth = shiftMonth(referenceMonth, -1);
-  const today = new Date().toISOString().slice(0, 10);
-  const soonDate = new Date();
-  soonDate.setDate(soonDate.getDate() + 30);
+  const { today, soon } = alertDateWindow();
 
   return {
     scope,
@@ -474,7 +486,7 @@ function buildDashboardContext(filters: HrDashboardFilters): DashboardContext {
     currentMonthBounds,
     previousMonth,
     today,
-    soon: soonDate.toISOString().slice(0, 10),
+    soon,
   };
 }
 
@@ -729,6 +741,37 @@ async function loadEmployees(filters: HrDashboardFilters) {
   return (data ?? []) as unknown as DashboardEmployeeRow[];
 }
 
+function documentAlert(document: DashboardDocumentRow): DocumentAlert {
+  return {
+    id: document.id, employeeId: document.employee?.id, employee: document.employee?.full_name ?? "—",
+    document: document.document_type?.name ?? "Documento", expirationDate: document.expiration_date ?? "",
+  };
+}
+
+function trainingAlert(training: DashboardTrainingRow): TrainingAlert {
+  return {
+    id: training.id, employeeId: training.employee?.id, employee: training.employee?.full_name ?? "—",
+    training: training.training?.name ?? "Treinamento", expirationDate: training.expiration_date ?? "",
+  };
+}
+
+function byExpiry(a: ExpiringItem, b: ExpiringItem) {
+  return a.expirationDate.localeCompare(b.expirationDate) || a.employee.localeCompare(b.employee, "pt-BR") || a.id.localeCompare(b.id);
+}
+
+async function readDuePages<T>(
+  page: (first: number, last: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+) {
+  const size = 500;
+  const rows: T[] = [];
+  for (let first = 0; ; first += size) {
+    const result = await page(first, first + size - 1);
+    if (result.error) throw new Error(result.error.message);
+    rows.push(...(result.data ?? []));
+    if (!result.data || result.data.length < size) return rows;
+  }
+}
+
 async function loadAlerts(
   filters: HrDashboardFilters,
   today: string,
@@ -744,11 +787,11 @@ async function loadAlerts(
   activeLeavesCount: number;
 }> {
   const supabase = getHrSupabaseClient();
-  const [documentsResult, vacationsResult, leavesResult, trainingsResult] = await Promise.all([
-    supabase
+  const [documentRows, vacationsResult, leavesResult, trainingRows] = await Promise.all([
+    readDuePages((first, last) => supabase
       .from("employee_documents")
       .select("id, expiration_date, status, employee:employees(id, full_name, department_id, employment_type_id, status_id), document_type:document_types(name)")
-      .is("deleted_at", null),
+      .is("deleted_at", null).lte("expiration_date", soon).order("id").range(first, last)),
     supabase
       .from("vacations")
       .select("id, vacation_start, vacation_end, status, employee:employees(id, full_name, department_id, employment_type_id, status_id)")
@@ -757,18 +800,18 @@ async function loadAlerts(
       .from("employee_leaves")
       .select("id, start_date, end_date, status, employee:employees(id, full_name, department_id, employment_type_id, status_id)")
       .is("deleted_at", null),
-    supabase
+    readDuePages((first, last) => supabase
       .from("employee_trainings")
       .select("id, expiration_date, status, employee:employees(id, full_name, department_id, employment_type_id, status_id), training:trainings(name)")
-      .is("deleted_at", null),
+      .is("deleted_at", null).lte("expiration_date", soon).order("id").range(first, last)),
   ]);
-  const firstError = documentsResult.error ?? vacationsResult.error ?? leavesResult.error ?? trainingsResult.error;
+  const firstError = vacationsResult.error ?? leavesResult.error;
 
   if (firstError) {
     throw new Error(firstError.message);
   }
 
-  const documents = ((documentsResult.data ?? []) as unknown as DashboardDocumentRow[]).filter((item) =>
+  const documents = (documentRows as unknown as DashboardDocumentRow[]).filter((item) =>
     matchesRelatedEmployeeFilters(item.employee, filters),
   );
   const vacations = ((vacationsResult.data ?? []) as unknown as DashboardVacationRow[]).filter((item) =>
@@ -777,7 +820,7 @@ async function loadAlerts(
   const leaves = ((leavesResult.data ?? []) as unknown as DashboardLeaveRow[]).filter((item) =>
     matchesRelatedEmployeeFilters(item.employee, filters),
   );
-  const trainings = ((trainingsResult.data ?? []) as unknown as DashboardTrainingRow[]).filter((item) =>
+  const trainings = (trainingRows as unknown as DashboardTrainingRow[]).filter((item) =>
     matchesRelatedEmployeeFilters(item.employee, filters),
   );
 
@@ -809,18 +852,8 @@ async function loadAlerts(
     expiringTrainingsCount: expiringTrainings.length,
     periodVacationsCount: periodVacations.length,
     activeLeavesCount: activeLeaves.length,
-    expiredDocuments: expiredDocuments.slice(0, 6).map((document) => ({
-      id: document.id,
-      employee: document.employee?.full_name ?? "-",
-      document: document.document_type?.name ?? "-",
-      expirationDate: document.expiration_date ?? "",
-    })),
-    expiringDocuments: expiringDocuments.slice(0, 6).map((document) => ({
-      id: document.id,
-      employee: document.employee?.full_name ?? "-",
-      document: document.document_type?.name ?? "-",
-      expirationDate: document.expiration_date ?? "",
-    })),
+    expiredDocuments: expiredDocuments.map(documentAlert).sort(byExpiry),
+    expiringDocuments: expiringDocuments.map(documentAlert).sort(byExpiry),
     periodVacations: periodVacations.slice(0, 6).map((vacation) => ({
       id: vacation.id,
       employee: vacation.employee?.full_name ?? "-",
@@ -834,12 +867,8 @@ async function loadAlerts(
       start: leave.start_date,
       end: leave.end_date,
     })),
-    expiringTrainings: expiringTrainings.slice(0, 6).map((training) => ({
-      id: training.id,
-      employee: training.employee?.full_name ?? "-",
-      training: training.training?.name ?? "-",
-      expirationDate: training.expiration_date ?? "",
-    })),
+    expiredTrainings: expiredTrainings.map(trainingAlert).sort(byExpiry),
+    expiringTrainings: expiringTrainings.map(trainingAlert).sort(byExpiry),
     upcomingBirthdays: [],
   };
 }
@@ -1341,6 +1370,7 @@ export async function getHrDashboardAlerts(filters: HrDashboardFilters = {}): Pr
       upcomingBirthdays: buildUpcomingBirthdays(employees, context.referenceMonth),
       periodVacations: alerts.periodVacations,
       activeLeaves: alerts.activeLeaves,
+      expiredTrainings: alerts.expiredTrainings,
       expiringTrainings: alerts.expiringTrainings,
     },
   };
@@ -1430,10 +1460,7 @@ export async function getHrDashboardSummary(filters: HrDashboardFilters = {}): P
   const firstMonthBounds = getMonthBounds(monthSequence[0] ?? referenceMonth);
   const currentMonthBounds = getMonthBounds(referenceMonth);
   const previousMonth = shiftMonth(referenceMonth, -1);
-  const today = new Date().toISOString().slice(0, 10);
-  const soonDate = new Date();
-  soonDate.setDate(soonDate.getDate() + 30);
-  const soon = soonDate.toISOString().slice(0, 10);
+  const { today, soon } = alertDateWindow();
 
   const [
     options,
@@ -1611,6 +1638,7 @@ export async function getHrDashboardSummary(filters: HrDashboardFilters = {}): P
       upcomingBirthdays,
       periodVacations: alerts.periodVacations,
       activeLeaves: alerts.activeLeaves,
+      expiredTrainings: alerts.expiredTrainings,
       expiringTrainings: alerts.expiringTrainings,
     },
   };

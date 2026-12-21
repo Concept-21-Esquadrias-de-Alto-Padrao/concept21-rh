@@ -1,4 +1,4 @@
-import { ensureCurrentUserIsMaster, getCurrentUserAccess, hasMasterRole } from "@/modules/hr/services/auth.service";
+import { ensureCurrentUserIsMaster, getCurrentUserAccess, hasMasterRole, type CurrentUserAccess } from "@/modules/hr/services/auth.service";
 import { getHrSupabaseClient } from "@/modules/hr/services/service-utils";
 import type {
   ID,
@@ -255,11 +255,11 @@ export async function updateRolePermissions(
   return (data ?? []) as RolePermission[];
 }
 
-export async function checkUserPermission(permissionKey: string) {
+export async function checkUserPermission(permissionKey: string, knownAccess?: CurrentUserAccess | null) {
   const supabase = getHrSupabaseClient();
 
   try {
-    const access = await getCurrentUserAccess();
+    const access = knownAccess === undefined ? await getCurrentUserAccess() : knownAccess;
 
     if (hasMasterRole(access)) {
       return true;

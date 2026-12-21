@@ -430,10 +430,10 @@ export function EmployeesPage() {
         <div className="flex items-center gap-2">
           <Link
             href={`/rh/colaboradores/${employee.id}`}
-            className="grid h-9 w-9 place-items-center rounded-md border border-zinc-200 text-zinc-600 transition hover:border-[#f97316] hover:text-[#f97316]"
-            title="Visualizar"
+            className="rh-action whitespace-nowrap"
+            aria-label={`Abrir ficha de ${employee.full_name}`}
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-4 w-4" aria-hidden="true" /> Abrir ficha
           </Link>
           <button
             type="button"
@@ -487,7 +487,7 @@ export function EmployeesPage() {
 
       <FilterBar>
         <SearchFilter
-          label="Busca geral"
+          label="Buscar colaborador"
           value={search}
           placeholder="Nome, CPF, e-mail, matrícula"
           debounceMs={400}
