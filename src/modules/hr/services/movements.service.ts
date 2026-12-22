@@ -1,4 +1,5 @@
 import { createAuditLog, createEmployeeHistoryEvent } from "@/modules/hr/services/audit.service";
+import { assertValidEmployeeRegistration } from "@/modules/hr/services/employee-validation.service";
 import { ensureCurrentUserIsMaster } from "@/modules/hr/services/auth.service";
 import { getHrSupabaseClient } from "@/modules/hr/services/service-utils";
 import type {
@@ -12,7 +13,7 @@ import type {
   ID,
 } from "@/modules/hr/types";
 import { normalizeReferenceMonth, roundMoney, toNumber } from "@/modules/hr/utils/labor-cost-calculations";
-import { validateRequiredEmployeeFields } from "@/modules/hr/utils/validation";
+import { normalizeCpf } from "@/modules/hr/utils/validation";
 
 export interface EmployeeMovementFilters {
   referenceMonth?: string;
@@ -237,10 +238,6 @@ function cleanString(value: unknown) {
   return trimmed === "" ? null : trimmed;
 }
 
-function normalizeCpf(cpf: string) {
-  return cpf.replace(/\D/g, "");
-}
-
 function referenceMonthFromDate(date: string) {
   return normalizeReferenceMonth(date).slice(0, 10);
 }
@@ -344,21 +341,12 @@ async function createEmployeeForAdmission(
   hireDate: string,
   authUserId?: ID | null,
 ) {
-  const validation = validateRequiredEmployeeFields({
-    ...admissionEmployee,
-    hire_date: hireDate,
-  });
-
-  if (!validation.valid) {
-    throw new Error(validation.errors.join(" "));
-  }
-
   const supabase = getHrSupabaseClient();
   const { data, error } = await supabase
     .from("employees")
     .insert({
       full_name: admissionEmployee?.full_name?.trim(),
-      cpf: normalizeCpf(admissionEmployee?.cpf ?? ""),
+      cpf: normalizeCpf(admissionEmployee?.cpf) || null,
       employee_number: admissionEmployee?.employee_number?.trim(),
       hire_date: hireDate,
       email: cleanString(admissionEmployee?.email),
@@ -442,7 +430,7 @@ function summarizeMovements(movements: EmployeeMovement[]): EmployeeMovementSumm
   );
 }
 
-function validateMovementInput(input: EmployeeMovementInput) {
+async function validateMovementInput(input: EmployeeMovementInput) {
   if (!input.movement_date) {
     throw new Error("Informe a data do movimento.");
   }
@@ -460,14 +448,10 @@ function validateMovementInput(input: EmployeeMovementInput) {
   }
 
   if (input.movement_type === "admission" && !input.employee_id) {
-    const validation = validateRequiredEmployeeFields({
+    await assertValidEmployeeRegistration({
       ...input.admission_employee,
       hire_date: input.movement_date,
     });
-
-    if (!validation.valid) {
-      throw new Error(validation.errors.join(" "));
-    }
   }
 }
 
@@ -748,7 +732,7 @@ export async function listEmployeeMovementsWithSummary(filters: EmployeeMovement
 }
 
 export async function createEmployeeMovement(input: EmployeeMovementInput) {
-  validateMovementInput(input);
+  await validateMovementInput(input);
 
   const supabase = getHrSupabaseClient();
   const user = await supabase.auth.getUser();
@@ -822,7 +806,7 @@ export async function createEmployeeMovement(input: EmployeeMovementInput) {
 }
 
 export async function updateEmployeeMovement(movementId: ID, input: EmployeeMovementInput) {
-  validateMovementInput(input);
+  await validateMovementInput(input);
 
   const supabase = getHrSupabaseClient();
   const user = await supabase.auth.getUser();

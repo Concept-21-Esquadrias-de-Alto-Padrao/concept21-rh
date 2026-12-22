@@ -178,7 +178,7 @@ export interface Position extends LookupRecord {
   department_id?: ID | null;
 }
 
-export type EmploymentType = LookupRecord;
+export type EmploymentType = LookupRecord & { cpf_optional: boolean };
 export type MaritalStatus = LookupRecord;
 
 export interface DependentRelationshipType extends LookupRecord {
@@ -198,7 +198,7 @@ export interface Employee extends Auditable, Activatable {
   id: ID;
   profile_id?: ID | null;
   full_name: string;
-  cpf: string;
+  cpf: string | null;
   rg?: string | null;
   birth_date?: ISODate | null;
   nationality?: string | null;
@@ -427,7 +427,7 @@ export interface EmployeeUpsertInput {
     | "manager"
   > & {
     full_name: string;
-    cpf: string;
+    cpf: string | null;
     employee_number: string;
     hire_date: ISODate;
   };

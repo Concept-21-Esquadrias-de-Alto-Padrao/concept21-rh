@@ -1,8 +1,9 @@
 import { createAuditLog, createEmployeeHistoryEvent } from "@/modules/hr/services/audit.service";
+import { assertValidEmployeeRegistration } from "@/modules/hr/services/employee-validation.service";
 import { getHrSupabaseClient } from "@/modules/hr/services/service-utils";
 import { createEmployeeAdmissionMovementSeed } from "@/modules/hr/services/movements.service";
 import type { Employee, EmployeeAddress, EmployeeUpsertInput, ID } from "@/modules/hr/types";
-import { validateRequiredEmployeeFields } from "@/modules/hr/utils/validation";
+import { normalizeCpf } from "@/modules/hr/utils/validation";
 
 export interface EmployeeFilters {
   search?: string;
@@ -66,18 +67,6 @@ const employeeSortColumns: Record<EmployeeSortKey, string> = {
   hireDate: "hire_date",
 };
 
-function normalizeCpf(cpf: string) {
-  return cpf.replace(/\D/g, "");
-}
-
-function validateEmployeeInput(input: EmployeeUpsertInput) {
-  const validation = validateRequiredEmployeeFields(input.employee);
-
-  if (!validation.valid) {
-    throw new Error(validation.errors.join(" "));
-  }
-}
-
 function cleanString(value: unknown) {
   if (typeof value !== "string") {
     return value;
@@ -92,7 +81,7 @@ function normalizeEmployeePayload(employee: EmployeeUpsertInput["employee"]) {
     ...employee,
     profile_id: cleanString(employee.profile_id),
     full_name: employee.full_name.trim(),
-    cpf: normalizeCpf(employee.cpf),
+    cpf: normalizeCpf(employee.cpf) || null,
     rg: cleanString(employee.rg),
     birth_date: cleanString(employee.birth_date),
     nationality: cleanString(employee.nationality),
@@ -369,7 +358,7 @@ export async function getEmployeeById(employeeId: ID) {
 }
 
 export async function createEmployee(input: EmployeeUpsertInput) {
-  validateEmployeeInput(input);
+  await assertValidEmployeeRegistration(input.employee);
 
   const supabase = getHrSupabaseClient();
   const user = await supabase.auth.getUser();
@@ -428,7 +417,7 @@ export async function createEmployee(input: EmployeeUpsertInput) {
 }
 
 export async function updateEmployee(employeeId: ID, input: EmployeeUpsertInput) {
-  validateEmployeeInput(input);
+  await assertValidEmployeeRegistration(input.employee);
 
   const supabase = getHrSupabaseClient();
   const user = await supabase.auth.getUser();
@@ -441,6 +430,8 @@ export async function updateEmployee(employeeId: ID, input: EmployeeUpsertInput)
     .from("employees")
     .update({
       ...employeePayload,
+      // An edit opened while the CPF was pending must preserve a number filled in later.
+      cpf: employeePayload.cpf ?? undefined,
       updated_by: user.data.user?.id,
     })
     .eq("id", employeeId)

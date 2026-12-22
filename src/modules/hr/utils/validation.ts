@@ -3,8 +3,12 @@ export interface ValidationResult {
   errors: string[];
 }
 
+export function normalizeCpf(cpf?: string | null) {
+  return (cpf ?? "").replace(/\D/g, "");
+}
+
 export function validateCpf(cpf: string) {
-  const digits = cpf.replace(/\D/g, "");
+  const digits = normalizeCpf(cpf);
 
   if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {
     return false;
@@ -32,22 +36,26 @@ export function validateEmail(email?: string | null) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-export function validateRequiredEmployeeFields(input: {
+export interface EmployeeRegistrationFields {
   full_name?: string;
-  cpf?: string;
+  cpf?: string | null;
   employee_number?: string;
   hire_date?: string;
   email?: string | null;
-}) {
+  employment_type_id?: string | null;
+}
+
+export function validateRequiredEmployeeFields(input: EmployeeRegistrationFields, cpfMayBePending = false) {
   const errors: string[] = [];
 
   if (!input.full_name?.trim()) {
     errors.push("Nome completo é obrigatório.");
   }
 
-  if (!input.cpf?.trim()) {
+  const cpf = input.cpf?.trim();
+  if (!cpf && !cpfMayBePending) {
     errors.push("CPF é obrigatório.");
-  } else if (!validateCpf(input.cpf)) {
+  } else if (cpf && !validateCpf(cpf)) {
     errors.push("CPF inválido.");
   }
 
