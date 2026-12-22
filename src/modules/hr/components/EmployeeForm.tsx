@@ -4,6 +4,7 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import { fieldClassName, FormField } from "@/modules/hr/components/FormField";
+import { EmployeeCpfField } from "@/modules/hr/components/EmployeeCpfField";
 import type {
   CompanyUnit,
   CostCenter,
@@ -133,13 +134,12 @@ export function EmployeeForm({ initialEmployee, options, onSubmit, onCancel }: E
               onChange={(event) => updateEmployeeField("full_name", event.target.value)}
             />
           </FormField>
-          <FormField label="CPF" required>
-            <input
-              className={fieldClassName}
-              value={employee.cpf}
-              onChange={(event) => updateEmployeeField("cpf", event.target.value)}
-            />
-          </FormField>
+          <EmployeeCpfField
+            employmentType={options.employmentTypes.find((item) => item.id === employee.employment_type_id)}
+            hasRegisteredCpf={Boolean(initialEmployee?.cpf)}
+            value={employee.cpf}
+            onChange={(value) => updateEmployeeField("cpf", value)}
+          />
           <FormField label="RG">
             <input
               className={fieldClassName}

@@ -4,6 +4,7 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { fieldClassName, FormField } from "@/modules/hr/components/FormField";
+import { EmployeeCpfField } from "@/modules/hr/components/EmployeeCpfField";
 import {
   calculateMovementTotal,
   defaultMovementCostCategories,
@@ -334,13 +335,11 @@ export function EmployeeMovementForm({
                 onChange={(event) => updateAdmissionEmployeeField("full_name", event.target.value)}
               />
             </FormField>
-            <FormField label="CPF" required>
-              <input
-                className={fieldClassName}
-                value={admissionEmployee.cpf ?? ""}
-                onChange={(event) => updateAdmissionEmployeeField("cpf", event.target.value)}
-              />
-            </FormField>
+            <EmployeeCpfField
+              employmentType={employmentTypes.find((item) => item.id === admissionEmployee.employment_type_id)}
+              value={admissionEmployee.cpf}
+              onChange={(value) => updateAdmissionEmployeeField("cpf", value)}
+            />
             <FormField label="Matrícula" required>
               <input
                 className={fieldClassName}

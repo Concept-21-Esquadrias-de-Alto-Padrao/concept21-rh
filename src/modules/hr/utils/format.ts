@@ -41,7 +41,7 @@ export function formatFloatingDateTime(value?: string | null) {
 
 export function formatCpf(value?: string | null) {
   if (!value) {
-    return "-";
+    return "CPF pendente";
   }
 
   const digits = value.replace(/\D/g, "");
